@@ -1,0 +1,73 @@
+name: Build Play-Unlocked Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Setup Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Dependencies & Build Web Bundle
+        run: |
+          npm ci || npm install
+          npm run build
+
+      - name: Initialize & Sync Capacitor Android (Play-Unlocked)
+        run: |
+          if [ ! -d "android" ]; then
+            npx --yes @capacitor/cli@latest init "ApexChrome" "com.apexchrome.browser" --web-dir="dist" || true
+            npx --yes @capacitor/cli@latest add android || true
+          fi
+          npx --yes @capacitor/cli@latest sync android || true
+
+      - name: Patch AndroidManifest for Sideload & Fire TV Stick 4K Plus
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if [ -f "$MANIFEST" ]; then
+            grep -q "REQUEST_INSTALL_PACKAGES" "$MANIFEST" || sed -i 's/<application/<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" \/>\n    <application/' "$MANIFEST"
+            grep -q "hardware.touchscreen" "$MANIFEST" || sed -i 's/<application/<uses-feature android:name="android.hardware.touchscreen" android:required="false" \/>\n    <application/' "$MANIFEST"
+            grep -q "software.leanback" "$MANIFEST" || sed -i 's/<application/<uses-feature android:name="android.software.leanback" android:required="false" \/>\n    <application/' "$MANIFEST"
+            grep -q "usesCleartextTraffic" "$MANIFEST" || sed -i 's/<application/<application android:usesCleartextTraffic="true"/' "$MANIFEST"
+          fi
+
+      - name: Generate Release Keystore & Assemble APK
+        run: |
+          if [ -d "android" ]; then
+            cd android
+            chmod +x gradlew
+            if [ ! -f "app/release.keystore" ]; then
+              keytool -genkey -v -keystore app/release.keystore -alias apexchrome -keyalg RSA -keysize 2048 -validity 10000 -storepass apex1234 -keypass apex1234 -dname "CN=ApexChrome, OU=Mobile, O=Apex, L=SF, ST=CA, C=US"
+            fi
+            ./gradlew assembleRelease --no-daemon --stacktrace || ./gradlew assembleDebug --no-daemon --stacktrace
+          fi
+
+      - name: Upload Play-Unlocked APK Artifact
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ApexChrome-PlayUnlocked-APK
+          path: android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: warn

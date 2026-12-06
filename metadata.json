@@ -1,0 +1,6 @@
+{
+  "name": "ApexBrowser AI - AdBlock & 4K 60fps Video Upscaler",
+  "description": "Next-gen web browser with advanced ad blocker, AI video upscaler to 4K 60fps, privacy shields, and Android APK builder.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
